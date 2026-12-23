@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>棒球打線產生器</title>
+<style>
+:root {
+  --page: #e9edea; --panel: #fff; --ink: #17231d; --muted: #56655d; --line: #cbd4ce;
+  --board: #133a2b; --tile: #1c4c3a; --tile-line: #356753; --chalk: #f4f7f2; --chalk-dim: #a9c4b6;
+  --lamp: #ffd23f; --warn: #ffb199; --warn-ink: #a93a17;
+  --sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --num: "Bahnschrift", "DIN Condensed", "Roboto Condensed", "Arial Narrow", var(--sans);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 var(--sans); }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .4; }
+:focus-visible { outline: 3px solid #2f7de1; outline-offset: 1px; }
+.board :focus-visible { outline-color: var(--lamp); }
+h1, h2, h3 { margin: 0; line-height: 1.3; }
+h1 { font-size: 22px; } h2 { font-size: 18px; } h3 { font-size: 15px; }
+
+.wrap { max-width: 1240px; margin: 0 auto; padding: 20px; }
+.top { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.top h1 { margin-right: auto; }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.btn { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 7px 14px; white-space: nowrap; }
+.btn:hover:not(:disabled) { border-color: var(--muted); }
+.btn.main { background: var(--board); border-color: var(--board); color: #fff; font-weight: 700; }
+.btn.main:hover:not(:disabled) { background: var(--tile); }
+
+/* 名單 */
+.board { background: var(--board); color: var(--chalk); border-radius: 10px; padding: 18px; }
+.board input { background: transparent; border: 0; border-bottom: 1px solid var(--tile-line); min-width: 0; width: 100%; height: 36px; padding: 0 6px; border-radius: 3px; }
+.board input::placeholder { color: var(--chalk-dim); opacity: .75; }
+.board .title { font-size: 20px; font-weight: 700; margin-bottom: 16px; height: 42px; }
+.sec { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; min-height: 36px; }
+.sec h2 { margin-right: auto; }
+.step { display: flex; align-items: center; gap: 4px; }
+.board .step button, .board .ghost-btn { background: transparent; border: 1px solid var(--tile-line); border-radius: 6px; height: 36px; min-width: 36px; padding: 0 10px; }
+.board .step button:hover:not(:disabled), .board .ghost-btn:hover { background: var(--tile); }
+.board .step input { width: 48px; text-align: center; font: 700 20px var(--num); }
+.rows { display: grid; gap: 5px; }
+.row { display: grid; grid-template-columns: 50px 58px minmax(0, 1fr) 82px 36px; gap: 8px; align-items: center; background: var(--tile); border-radius: 6px; padding: 5px 8px 5px 0; border: 2px solid transparent; position: relative; }
+.row.bench { grid-template-columns: 50px 58px minmax(0, 1fr) 40px 36px 36px; }
+.grip { display: flex; align-items: center; justify-content: center; gap: 6px; height: 40px; border: 0; padding: 0; background: transparent; cursor: grab; touch-action: none; font: 700 24px/1 var(--num); color: var(--lamp); border-radius: 4px; }
+.grip::before { content: ""; width: 6px; height: 16px; background: radial-gradient(circle, var(--chalk-dim) 1.2px, transparent 1.5px) 0 0 / 6px 5.4px; flex: none; }
+.row .num { font: 700 20px var(--num); text-align: center; }
+.row .num::placeholder { font: 400 15px var(--sans); }
+.row .name { font-size: 17px; font-weight: 700; }
+.row .pos { text-align: center; font-weight: 700; }
+.row .bn { text-align: center; font: 700 17px var(--num); color: var(--chalk-dim); }
+.row input.dup { border-bottom: 2px solid var(--warn); color: var(--warn); }
+.icon { border: 0; background: transparent; width: 36px; height: 36px; border-radius: 5px; padding: 0; color: var(--chalk-dim); display: grid; place-items: center; }
+.icon:hover:not(:disabled) { background: var(--board); color: var(--chalk); }
+.icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.lifted { opacity: .35; }
+.row.swap { border-color: var(--lamp); }
+.row.before::after, .row.after::after { content: ""; position: absolute; left: 0; right: 0; height: 4px; background: var(--lamp); border-radius: 2px; }
+.row.before::after { top: -7px; } .row.after::after { bottom: -7px; }
+.ghost { position: fixed; z-index: 50; pointer-events: none; margin: 0; left: 0; top: 0; box-shadow: 0 8px 20px #0006; }
+.benchsec { margin-top: 20px; }
+#rows-bench.zone { outline: 2px dashed var(--lamp); outline-offset: 4px; border-radius: 4px; min-height: 44px; }
+.note { min-height: 24px; margin: 8px 0 0; font-size: 14px; color: var(--warn); }
+
+.poslist { margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--tile-line); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
+.chip { display: inline-flex; align-items: center; border: 1px solid var(--tile-line); border-radius: 5px; height: 32px; padding-left: 10px; color: var(--chalk-dim); }
+.chip.used { background: var(--chalk); color: var(--board); border-color: var(--chalk); font-weight: 700; }
+.chip button { border: 0; background: transparent; width: 28px; height: 30px; padding: 0; opacity: .7; }
+.chip button:hover { opacity: 1; }
+.board .chips form { display: flex; gap: 6px; }
+.board .chips form input { width: 104px; height: 32px; }
+.board .chips form .ghost-btn { height: 32px; }
+.pop { position: fixed; z-index: 40; background: #fff; color: var(--ink); border-radius: 8px; box-shadow: 0 6px 24px #0005; padding: 8px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; width: 244px; max-height: 220px; overflow: auto; }
+.pop button { border: 1px solid var(--line); background: #fff; border-radius: 5px; min-height: 36px; padding: 2px; font-weight: 700; overflow-wrap: anywhere; }
+.pop button:hover { border-color: var(--board); }
+.pop button.taken { background: var(--page); color: var(--muted); font-weight: 400; }
+
+/* 輸出 */
+.out { background: var(--panel); border-radius: 10px; padding: 18px; }
+.tabs { display: flex; gap: 4px; margin-right: auto; }
+.tabs button { border: 0; background: transparent; padding: 6px 12px; border-radius: 6px; color: var(--muted); }
+.tabs button[aria-selected=true] { background: var(--page); color: var(--ink); font-weight: 700; }
+pre { margin: 0; background: var(--page); border-radius: 6px; padding: 14px; min-height: 180px; max-height: 480px; overflow: auto; font: 16px/1.65 var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 6; }
+canvas { display: block; width: 100%; border-radius: 6px; }
+.sample { font-size: 14px; color: var(--muted); margin: 8px 0 0; }
+.imgopt { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.sw { width: 32px; height: 32px; border-radius: 6px; border: 2px solid #fff; padding: 0; box-shadow: 0 0 0 1px var(--line); }
+.sw.on { box-shadow: 0 0 0 2px var(--ink); }
+.imgopt input[type=color] { width: 44px; height: 34px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.imgopt .btn { margin-left: auto; }
+.fmt { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 16px; }
+.fmt .sec select, .f input[type=text], .f select { border: 1px solid var(--line); border-radius: 6px; height: 36px; padding: 0 8px; background: #fff; min-width: 0; }
+.hint { color: var(--muted); font-size: 14px; margin: 0 0 14px; }
+.fsec { margin-bottom: 20px; }
+.blocks { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 10px; }
+.block { display: inline-flex; align-items: center; border: 1px solid var(--board); border-radius: 6px; background: #fff; height: 40px; overflow: hidden; }
+.block input[type=text] { width: auto; field-sizing: content; min-width: 28px; max-width: 120px; height: 100%; border: 0; text-align: center; background: #fff8dc; padding: 0 2px; }
+.block input[type=text]:focus-visible { outline-offset: -3px; }
+.block .lab { cursor: grab; touch-action: none; border: 0; background: var(--board); color: #fff; height: 100%; padding: 0 8px; font-weight: 700; }
+.block label { display: grid; place-items: center; width: 27px; height: 100%; cursor: pointer; }
+.block input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--board); }
+.block.off { border-color: var(--line); }
+.block.off .lab { background: var(--page); color: var(--muted); }
+.block.swap { box-shadow: 0 0 0 3px var(--lamp); }
+.f { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 15px; }
+.f label { display: flex; align-items: center; gap: 8px; }
+.f input[type=text] { width: 130px; }
+
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; border-radius: 8px; padding: 10px 16px; display: flex; gap: 14px; align-items: center; z-index: 60; box-shadow: 0 6px 20px #0004; width: max-content; max-width: calc(100vw - 24px); }
+.toast button { border: 0; background: transparent; color: var(--lamp); font-weight: 700; padding: 4px; white-space: nowrap; }
+
+@media (max-width: 920px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) {
+  .wrap { padding: 10px; } .board, .out { padding: 12px; }
+  .row { grid-template-columns: 44px 46px minmax(0, 1fr) 62px 32px; gap: 5px; padding-right: 3px; }
+  .row.bench { grid-template-columns: 44px 46px minmax(0, 1fr) 28px 32px 32px; }
+  .icon { width: 32px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>棒球打線產生器</h1>
+    <button class="btn" id="clear">清空名單</button>
+  </header>
+  <main class="cols">
+    <section class="board" aria-label="名單">
+      <input class="title" id="title" placeholder="標題（選填），例如：6/15 對猛虎隊" aria-label="標題">
+      <div class="sec">
+        <h2>先發</h2>
+        <div class="step">
+          <button id="minus" aria-label="減少一名先發">−</button>
+          <input id="count" inputmode="numeric" aria-label="先發人數">
+          <button id="plus" aria-label="增加一名先發">＋</button>
+        </div>
+        <span>人</span>
+      </div>
+      <div class="rows" id="rows-starters"></div>
+      <div class="sec benchsec">
+        <h2>板凳</h2>
+        <button class="ghost-btn" id="addbench">新增板凳球員</button>
+      </div>
+      <div class="rows" id="rows-bench"></div>
+      <p class="note" id="note" role="status"></p>
+      <div class="poslist">
+        <h3>守備位置選項</h3>
+        <div class="chips" id="chips"></div>
+      </div>
+    </section>
+
+    <section class="out" aria-label="輸出">
+      <div class="sec">
+        <div class="tabs" role="tablist">
+          <button role="tab" id="tab-text" aria-controls="view-text">文字</button>
+          <button role="tab" id="tab-image" aria-controls="view-image">圖片</button>
+        </div>
+        <button class="btn main" id="copy">複製文字</button>
+      </div>
+      <div id="view-text" role="tabpanel" aria-labelledby="tab-text"><pre id="text" tabindex="0"></pre></div>
+      <div id="view-image" role="tabpanel" aria-labelledby="tab-image">
+        <canvas id="canvas" role="img" aria-label="打線圖片預覽"></canvas>
+        <div class="imgopt"><span>底色</span><span id="swatches" style="display:contents"></span>
+          <input type="color" id="color" aria-label="自訂底色">
+          <button class="btn" id="download">下載 PNG</button></div>
+      </div>
+      <p class="sample" id="sample">目前顯示的是範例，填入球員後就會換成你的名單。</p>
+
+      <div class="fmt">
+        <div class="sec">
+          <h2>輸出格式</h2>
+          <select id="preset" aria-label="套用格式範本">
+            <option value="">套用範本…</option>
+            <option value="std">1. #23 王小明 SS</option>
+            <option value="pos">1 SS 王小明 (23)</option>
+            <option value="card">[SS] 王小明 #23</option>
+            <option value="tab">表格（可貼到 Excel）</option>
+          </select>
+        </div>
+        <p class="hint">拖曳欄位換順序，取消勾選就不輸出。黃格可填欄位前後的文字，␣ 代表空格。</p>
+        <div id="fmt"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="pop" id="pop" hidden></div>
+<div class="toast" id="toast" role="status" hidden><span></span><button>復原</button></div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const KEY = 'lineup-generator-v1', MAX = 30;
+const LABEL = { order: '棒次', num: '背號', name: '名字', pos: '守位' };
+const COLORS = [['#133a2b', '深綠'], ['#14284b', '深藍'], ['#6b1a24', '酒紅'], ['#1c1c1e', '黑'], ['#f4f4f0', '白']];
+const ICON = {
+  down: '<svg viewBox="0 0 24 24"><path d="M12 4v15M6 13l6 6 6-6"/></svg>',
+  up: '<svg viewBox="0 0 24 24"><path d="M12 20V5M6 11l6-6 6 6"/></svg>',
+  x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+};
+
+const player = (num = '', name = '', pos = '') => ({ num, name, pos });
+const block = (t, pre = '', post = '', on = true) => ({ t, pre, post, on });
+const PRESETS = {
+  std: [[block('order', '', '. '), block('num', '#', ' '), block('name', '', ' '), block('pos', '', ' ')],
+        [block('order', '', '. ', false), block('num', '#', ' '), block('name', '', ' '), block('pos', '', ' ')]],
+  pos: [[block('order', '', ' '), block('pos', '', ' '), block('name', '', ' '), block('num', '(', ') ')],
+        [block('order', '', ' ', false), block('pos', '', ' '), block('name', '', ' '), block('num', '(', ') ')]],
+  card: [[block('order', '', ' ', false), block('pos', '[', '] '), block('name', '', ' '), block('num', '#', ' ')],
+         [block('order', '', ' ', false), block('pos', '[', '] '), block('name', '', ' '), block('num', '#', ' ')]],
+  tab: [[block('order', '', '\t'), block('num', '', '\t'), block('name', '', '\t'), block('pos', '', '\t')],
+        [block('order', '', '\t'), block('num', '', '\t'), block('name', '', '\t'), block('pos', '', '\t')]]
+};
+const clone = o => JSON.parse(JSON.stringify(o));
+const blanks = n => Array.from({ length: n }, () => player());
+const defaults = () => ({
+  title: '', starters: blanks(9), bench: blanks(3),
+  positions: ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'],
+  fmt: {
+    starters: { head: '先發', sep: '\n', blocks: clone(PRESETS.std[0]) },
+    bench: { head: '板凳', sep: '\n', blocks: clone(PRESETS.std[1]) }
+  },
+  color: COLORS[0][0], view: 'text'
+});
+const SAMPLE = {
+  starters: [player('23', '王小明', 'SS'), player('7', '陳大文', 'CF'), player('52', '林志豪', '1B')],
+  bench: [player('11', '張家偉'), player('38', '李冠宇')]
+};
+
+let S = defaults();
+try {
+  const saved = JSON.parse(localStorage.getItem(KEY));
+  if (saved && Array.isArray(saved.starters) && Array.isArray(saved.bench) && saved.fmt) S = { ...S, ...saved };
+} catch { /* 沒有存檔或無法讀取時用預設值 */ }
+
+const isBlank = p => !p.name.trim() && !p.num.trim();
+const hasPlayers = () => [...S.starters, ...S.bench].some(p => !isBlank(p));
+const move = (arr, from, to) => arr.splice(to, 0, arr.splice(from, 1)[0]);
+
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'html') el.innerHTML = v;
+    else if (k in el && k !== 'role') el[k] = v;
+    else el.setAttribute(k, v);
+  }
+  el.append(...kids);
+  return el;
+}
+
+/* ---------- 提示與復原 ---------- */
+let toastTimer, undoState;
+function toast(msg, undo) {
+  undoState = undo;
+  $('toast').firstChild.textContent = msg;
+  $('toast').lastChild.hidden = !undo;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').hidden = true, undo ? 7000 : 3000);
+}
+$('toast').lastChild.onclick = () => { S = JSON.parse(undoState); $('toast').hidden = true; renderAll(); };
+
+/* ---------- 名單操作 ---------- */
+function toBench(p) {
+  const i = S.bench.findIndex(isBlank);
+  const b = player(p.num, p.name);
+  if (i < 0) S.bench.push(b); else S.bench[i] = b;
+}
+function setCount(n) {
+  n = Math.min(MAX, Math.max(1, Math.round(n) || S.starters.length));
+  const before = JSON.stringify(S);
+  let sent = 0;
+  while (S.starters.length > n) {
+    const p = S.starters.pop();
+    if (!isBlank(p)) { toBench(p); sent++; }
+  }
+  while (S.starters.length < n) S.starters.push(player());
+  renderAll();
+  if (sent) toast(`${sent} 名球員移到板凳`, before);
+}
+// 先發與板凳互換：守位跟著棒次走，換上來的人接手原本的守位
+function swapIn(si, bi) {
+  const s = S.starters[si], b = S.bench[bi];
+  S.starters[si] = player(b.num, b.name, s.pos);
+  S.bench[bi] = player(s.num, s.name);
+}
+function sit(i) {
+  const p = S.starters[i];
+  if (isBlank(p)) return;
+  toBench(p);
+  S.starters[i] = player('', '', p.pos);
+  renderAll();
+}
+function start(i) {
+  const slot = S.starters.findIndex(isBlank);
+  if (slot < 0) return toast('先發已滿，請把球員拖到要替換的人身上');
+  swapIn(slot, i);
+  S.bench.splice(i, 1);
+  renderAll();
+}
+function dropPlayer(from, to) {
+  if (from.list === to.list) {
+    if (from.i === to.i || to.i < 0) return;
+    move(S[from.list], from.i, to.i);
+  } else if (to.i < 0) return sit(from.i);
+  else if (from.list === 'starters') swapIn(from.i, to.i);
+  else {
+    const wasBlank = isBlank(S.starters[to.i]);
+    swapIn(to.i, from.i);
+    if (wasBlank) S.bench.splice(from.i, 1);
+  }
+  renderAll();
+}
+
+/* ---------- 拖曳（滑鼠與觸控共用） ---------- */
+function startDrag(e, src, { find, hover, drop }) {
+  if (e.button) return;
+  e.preventDefault();
+  e.currentTarget.focus({ preventScroll: true });
+  const r = src.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+  let ghost = null, target = null, x = e.clientX, y = e.clientY, raf;
+  const clear = () => document.querySelectorAll('.swap,.before,.after,.zone').forEach(el => el.classList.remove('swap', 'before', 'after', 'zone'));
+  const update = () => {
+    ghost.style.transform = `translate(${x - dx}px,${y - dy}px)`;
+    clear();
+    const el = document.elementFromPoint(x, y);
+    target = el && find(el);
+    if (target) hover(target);
+  };
+  const scroll = () => {
+    const v = y < 60 ? -10 : y > innerHeight - 60 ? 10 : 0;
+    if (v) { scrollBy(0, v); update(); }
+    raf = requestAnimationFrame(scroll);
+  };
+  const onMove = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    x = ev.clientX; y = ev.clientY;
+    if (!ghost) {
+      if (Math.hypot(x - e.clientX, y - e.clientY) < 4) return;
+      ghost = src.cloneNode(true);
+      const a = src.querySelectorAll('input');
+      ghost.querySelectorAll('input').forEach((n, i) => { n.value = a[i].value; });
+      ghost.classList.add('ghost');
+      ghost.style.width = r.width + 'px';
+      document.body.append(ghost);
+      src.classList.add('lifted');
+      scroll();
+    }
+    update();
+  };
+  const end = ev => {
+    if (ev.pointerId !== undefined && ev.pointerId !== e.pointerId) return;
+    if (ev.type === 'keydown' && ev.key !== 'Escape') return;
+    removeEventListener('pointermove', onMove);
+    for (const t of ['pointerup', 'pointercancel', 'keydown']) removeEventListener(t, end);
+    cancelAnimationFrame(raf);
+    clear();
+    src.classList.remove('lifted');
+    if (!ghost) return;
+    ghost.remove();
+    if (ev.type === 'pointerup' && target) drop(target);
+  };
+  addEventListener('pointermove', onMove);
+  for (const t of ['pointerup', 'pointercancel', 'keydown']) addEventListener(t, end);
+}
+
+/* ---------- 畫面：名單 ---------- */
+function row(list, p, i) {
+  const starter = list === 'starters', who = `${starter ? '第 ' + (i + 1) + ' 棒' : '板凳 ' + (i + 1)}`;
+  const field = (key, ph, label, extra = {}) => h('input', {
+    className: key, value: p[key], placeholder: ph, 'aria-label': `${who}${label}`, autocomplete: 'off',
+    oninput: e => { p[key] = e.target.value; refresh(); },
+    onkeydown: e => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      const next = $('rows-' + list).children[i + 1];
+      if (next) next.querySelector('.' + key).focus();
+    }, ...extra
+  });
+  const el = h('div', { className: 'row' + (starter ? '' : ' bench') });
+  const grip = h('button', {
+    className: 'grip', 'aria-label': `${who}，拖曳或按上下鍵調整順序`, title: '拖曳調整',
+    onpointerdown: e => startDrag(e, el, {
+      find: t => {
+        const r = t.closest('.row:not(.ghost)');
+        if (r) return { list: r.parentNode.id.slice(5), i: [...r.parentNode.children].indexOf(r), el: r };
+        const z = starter && t.closest('#rows-bench');
+        return z ? { list: 'bench', i: -1, el: z } : null;
+      },
+      hover: t => {
+        if (t.i < 0) t.el.classList.add('zone');
+        else if (t.list !== list) t.el.classList.add('swap');
+        else if (t.i !== i) t.el.classList.add(t.i < i ? 'before' : 'after');
+      },
+      drop: t => dropPlayer({ list, i }, t)
+    }),
+    onkeydown: e => {
+      const to = i + (e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0);
+      if (to === i) return;
+      e.preventDefault();
+      if (to < 0 || to >= S[list].length) return;
+      move(S[list], i, to);
+      renderAll();
+      $('rows-' + list).children[to].querySelector('.grip').focus();
+    }
+  }, starter ? String(i + 1) : '');
+  const icon = (svg, label, fn) => h('button', { className: 'icon', html: svg, title: label, 'aria-label': `${who}${label}`, onclick: fn });
+  el.append(grip, field('num', '背號', '背號', { inputMode: 'numeric' }), field('name', '名字', '名字'));
+  if (starter) {
+    el.append(field('pos', '守位', '守備位置', {
+      onfocus: e => openPop(e.target, p), onclick: e => openPop(e.target, p), onblur: closePop
+    }), icon(ICON.down, '移到板凳', () => sit(i)));
+  } else {
+    el.append(h('span', { className: 'bn' }, 'BN'), icon(ICON.up, '排進先發', () => start(i)),
+      icon(ICON.x, '刪除', () => {
+        const before = JSON.stringify(S), filled = !isBlank(p);
+        S.bench.splice(i, 1);
+        renderAll();
+        if (filled) toast(`已刪除 ${p.name || '#' + p.num}`, before);
+      }));
+  }
+  return el;
+}
+
+function openPop(input, p) {
+  const pop = $('pop');
+  const used = new Set(S.starters.filter(q => q !== p).map(q => q.pos.trim()));
+  pop.replaceChildren(...S.positions.map(v => h('button', {
+    className: used.has(v) ? 'taken' : '', tabIndex: -1, title: used.has(v) ? '已有人守' : '',
+    onpointerdown: e => e.preventDefault(),
+    onclick: () => { input.value = p.pos = v; refresh(); closePop(); }
+  }, v)));
+  if (!S.positions.length) return;
+  pop.hidden = false;
+  const r = input.getBoundingClientRect(), b = pop.getBoundingClientRect();
+  pop.style.left = Math.max(8, Math.min(r.right - b.width, innerWidth - b.width - 8)) + 'px';
+  pop.style.top = (r.bottom + b.height + 8 > innerHeight ? r.top - b.height - 4 : r.bottom + 4) + 'px';
+}
+function closePop() { $('pop').hidden = true; }
+addEventListener('scroll', closePop, { passive: true });
+addEventListener('resize', closePop);
+addEventListener('keydown', e => { if (e.key === 'Escape') closePop(); });
+
+function renderChips() {
+  const used = new Set(S.starters.map(p => p.pos.trim()));
+  const input = h('input', { placeholder: '例如 EH', 'aria-label': '新的守備位置' });
+  $('chips').replaceChildren(
+    ...S.positions.map((v, i) => h('span', { className: 'chip' + (used.has(v) ? ' used' : '') }, v,
+      h('button', { 'aria-label': `移除選項 ${v}`, title: '移除選項', onclick: () => { S.positions.splice(i, 1); refresh(); } }, '×'))),
+    h('form', {
+      onsubmit: e => {
+        e.preventDefault();
+        const v = input.value.trim();
+        if (v && !S.positions.includes(v)) S.positions.push(v);
+        refresh();
+        $('chips').querySelector('input').focus();
+      }
+    }, input, h('button', { className: 'ghost-btn' }, '新增')));
+}
+
+function duplicates(values) {
+  const seen = new Set(), dup = new Set();
+  for (const v of values) if (v) (seen.has(v) ? dup : seen).add(v);
+  return dup;
+}
+function renderNotes() {
+  const pos = duplicates(S.starters.map(p => p.pos.trim()));
+  const num = duplicates([...S.starters, ...S.bench].map(p => p.num.trim()));
+  document.querySelectorAll('.rows .pos').forEach(el => el.classList.toggle('dup', pos.has(el.value.trim())));
+  document.querySelectorAll('.rows .num').forEach(el => el.classList.toggle('dup', num.has(el.value.trim())));
+  const msg = [];
+  if (num.size) msg.push('背號重複：' + [...num].join('、'));
+  if (pos.size) msg.push('守位重複：' + [...pos].join('、'));
+  $('note').textContent = msg.join('　');
+}
+
+/* ---------- 畫面：格式 ---------- */
+const show = s => s.replace(/ /g, '␣').replace(/\t/g, '⇥').replace(/\n/g, '↵');
+const read = s => s.replace(/␣/g, ' ').replace(/⇥/g, '\t').replace(/↵/g, '\n');
+const SEPS = [['\n', '每人一行'], ['、', '同一行，用「、」隔開'], [', ', '同一行，用逗號隔開'], [' / ', '同一行，用 / 隔開']];
+
+function affix(b, key) {
+  const sync = e => {
+    b[key] = read(e.target.value);
+    const at = e.target.selectionStart;
+    e.target.value = show(b[key]);
+    e.target.setSelectionRange(at, at);
+    refresh();
+  };
+  return h('input', {
+    type: 'text', value: show(b[key]), 'aria-label': `${LABEL[b.t]}${key === 'pre' ? '前' : '後'}面的文字`,
+    title: key === 'pre' ? '前面的文字' : '後面的文字',
+    oninput: e => { if (!e.isComposing) sync(e); }, oncompositionend: sync
+  });
+}
+function renderFmt() {
+  $('fmt').replaceChildren(...['starters', 'bench'].map(list => {
+    const f = S.fmt[list], name = list === 'starters' ? '先發' : '板凳';
+    const box = h('div', { className: 'blocks' });
+    f.blocks.forEach((b, i) => {
+      const el = h('div', { className: 'block' + (b.on ? '' : ' off') });
+      el.append(
+        h('label', { title: '是否輸出' }, h('input', {
+          type: 'checkbox', checked: b.on, 'aria-label': `${name}輸出${LABEL[b.t]}`,
+          onchange: e => { b.on = e.target.checked; el.classList.toggle('off', !b.on); refresh(); }
+        })),
+        affix(b, 'pre'),
+        h('button', {
+          className: 'lab', title: '拖曳換順序', 'aria-label': `${name}${LABEL[b.t]}，拖曳或按左右鍵換順序`,
+          onpointerdown: e => startDrag(e, el, {
+            find: t => { const k = t.closest('.block'); return k && k.parentNode === box ? k : null; },
+            hover: t => { if (t !== el) t.classList.add('swap'); },
+            drop: t => { move(f.blocks, i, [...box.children].indexOf(t)); renderFmt(); refresh(); }
+          }),
+          onkeydown: e => {
+            const to = i + (e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0);
+            if (to === i || to < 0 || to >= f.blocks.length) return;
+            e.preventDefault();
+            move(f.blocks, i, to);
+            renderFmt(); refresh();
+            $('fmt').children[list === 'starters' ? 0 : 1].querySelectorAll('.lab')[to].focus();
+          }
+        }, LABEL[b.t]),
+        affix(b, 'post'));
+      box.append(el);
+    });
+    return h('div', { className: 'fsec' }, h('h3', {}, name), box,
+      h('div', { className: 'f' },
+        h('label', {}, '區塊標題', h('input', { type: 'text', value: f.head, placeholder: '不顯示', oninput: e => { f.head = e.target.value; refresh(); } })),
+        h('label', {}, '排列', h('select', { onchange: e => { f.sep = e.target.value; refresh(); } },
+          ...SEPS.map(([v, t]) => h('option', { value: v, selected: v === f.sep }, t))))));
+  }));
+}
+
+/* ---------- 輸出 ---------- */
+// 空白棒次不輸出，但後面的棒次號碼不會往前遞補
+function entries(list) {
+  const src = hasPlayers() ? S[list] : SAMPLE[list];
+  return src.map((p, i) => ({
+    order: String(i + 1), num: p.num.trim(), name: p.name.trim(),
+    pos: list === 'bench' ? 'BN' : p.pos.trim(), blank: isBlank(p)
+  })).filter(p => !p.blank);
+}
+function buildText() {
+  const parts = [];
+  for (const list of ['starters', 'bench']) {
+    const f = S.fmt[list];
+    const lines = entries(list).map(p => f.blocks.filter(b => b.on).map(b =>
+      p[b.t] ? b.pre + p[b.t] + b.post : (b.pre + b.post).replace(/[^\t]/g, '')
+    ).join('').replace(/[ \t]+$/, ''));
+    if (lines.length) parts.push((f.head.trim() ? f.head + '\n' : '') + lines.join(f.sep));
+  }
+  return (S.title.trim() ? S.title.trim() + '\n\n' : '') + parts.join('\n\n');
+}
+
+function drawImage() {
+  const W = 1080, PAD = 56, GAP = 28, ROW = 84;
+  const css = getComputedStyle(document.documentElement);
+  const sans = css.getPropertyValue('--sans'), num = css.getPropertyValue('--num');
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(S.color.slice(i, i + 2), 16));
+  const dark = (r * 299 + g * 587 + b * 114) / 1000 < 140;
+  const ink = dark ? '#ffffff' : '#17231d', soft = dark ? '#ffffffb3' : '#17231db3';
+  const tile = dark ? '#ffffff17' : '#0000000d', hot = dark ? '#ffd23f' : '#a93a17';
+  const secs = ['starters', 'bench'].map(list => ({ list, f: S.fmt[list], rows: entries(list) })).filter(s => s.rows.length);
+  const title = S.title.trim();
+  let H = PAD * 2 + (title ? 92 : 0);
+  secs.forEach((s, i) => { H += (i ? 32 : 0) + (s.f.head.trim() ? 60 : 0) + s.rows.length * ROW - 8; });
+
+  const c = $('canvas'), x = c.getContext('2d');
+  c.width = W; c.height = H;
+  x.fillStyle = S.color; x.fillRect(0, 0, W, H);
+  x.textBaseline = 'middle';
+  let y = PAD;
+  if (title) { x.font = `700 56px ${sans}`; x.fillStyle = ink; x.fillText(title, PAD, y + 32, W - PAD * 2); y += 92; }
+  const font = t => t === 'name' ? `700 42px ${sans}` : `700 42px ${num}`;
+  secs.forEach((s, si) => {
+    if (si) y += 32;
+    if (s.f.head.trim()) { x.font = `700 32px ${sans}`; x.fillStyle = soft; x.fillText(s.f.head.trim(), PAD, y + 22, W - PAD * 2); y += 60; }
+    const cols = s.f.blocks.filter(k => k.on).map(k => {
+      const cells = s.rows.map(p => p[k.t] ? k.pre.trim() + p[k.t] + k.post.trim() : '');
+      x.font = font(k.t);
+      return { t: k.t, cells, w: Math.min(k.t === 'name' ? W : 230, Math.max(...cells.map(v => x.measureText(v).width))) };
+    });
+    const room = W - PAD * 2 - 48 - GAP * (cols.length - 1);
+    const main = cols.find(k => k.t === 'name') || cols[cols.length - 1];
+    if (main) main.w = room - cols.reduce((a, k) => a + (k === main ? 0 : k.w), 0);
+    s.rows.forEach((p, i) => {
+      x.fillStyle = tile;
+      x.beginPath(); x.roundRect(PAD, y, W - PAD * 2, ROW - 8, 10); x.fill();
+      let cx = PAD + 24;
+      for (const k of cols) {
+        x.font = font(k.t);
+        x.fillStyle = k.t === 'order' ? hot : k.t === 'pos' && s.list === 'bench' ? soft : ink;
+        if (k.w > 0) x.fillText(k.cells[i], cx, y + (ROW - 8) / 2 + 2, k.w);
+        cx += k.w + GAP;
+      }
+      y += ROW;
+    });
+    y -= 8;
+  });
+}
+
+function renderOut() {
+  const img = S.view === 'image', ready = hasPlayers();
+  $('tab-text').setAttribute('aria-selected', !img); $('tab-image').setAttribute('aria-selected', img);
+  $('view-text').hidden = img; $('view-image').hidden = !img;
+  $('copy').textContent = img ? '複製圖片' : '複製文字';
+  $('copy').disabled = $('download').disabled = !ready;
+  $('sample').hidden = ready;
+  if (!img) return void ($('text').textContent = buildText());
+  $('color').value = S.color;
+  $('swatches').replaceChildren(...COLORS.map(([v, n]) => h('button', {
+    className: 'sw' + (v === S.color ? ' on' : ''), title: n, 'aria-label': `底色${n}`, 'aria-pressed': v === S.color,
+    style: `background:${v}`, onclick: () => { S.color = v; refresh(); }
+  })));
+  drawImage();
+}
+
+async function copy() {
+  const img = S.view === 'image';
+  try {
+    if (img) {
+      const png = new Promise(ok => $('canvas').toBlob(ok, 'image/png'));
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    } else await navigator.clipboard.writeText(buildText());
+    toast(img ? '已複製圖片' : '已複製文字');
+  } catch {
+    if (img) return toast('瀏覽器不允許複製圖片，請改用「下載 PNG」');
+    getSelection().selectAllChildren($('text'));
+    toast(document.execCommand('copy') ? '已複製文字' : '無法自動複製，文字已選取，請按 Ctrl+C');
+  }
+}
+
+/* ---------- 更新 ---------- */
+function refresh() {
+  renderNotes(); renderChips(); renderOut();
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* 無法存檔時仍可使用 */ }
+}
+function renderAll() {
+  closePop();
+  $('title').value = S.title;
+  $('count').value = S.starters.length;
+  $('minus').disabled = S.starters.length <= 1; $('plus').disabled = S.starters.length >= MAX;
+  for (const list of ['starters', 'bench']) $('rows-' + list).replaceChildren(...S[list].map((p, i) => row(list, p, i)));
+  renderFmt(); refresh();
+}
+
+$('title').oninput = e => { S.title = e.target.value; refresh(); };
+$('minus').onclick = () => setCount(S.starters.length - 1);
+$('plus').onclick = () => setCount(S.starters.length + 1);
+$('count').onchange = e => setCount(+e.target.value);
+$('addbench').onclick = () => { S.bench.push(player()); renderAll(); $('rows-bench').lastChild.querySelector('.num').focus(); };
+$('clear').onclick = () => {
+  const before = JSON.stringify(S);
+  S.title = ''; S.starters = blanks(S.starters.length); S.bench = blanks(3);
+  renderAll(); toast('名單已清空', before);
+};
+$('preset').onchange = e => {
+  const p = PRESETS[e.target.value];
+  if (p) {
+    S.fmt.starters.blocks = clone(p[0]); S.fmt.bench.blocks = clone(p[1]);
+    if (e.target.value === 'tab') S.fmt.starters.sep = S.fmt.bench.sep = '\n';
+  }
+  e.target.value = '';
+  renderFmt(); refresh();
+};
+$('tab-text').onclick = () => { S.view = 'text'; refresh(); };
+$('tab-image').onclick = () => { S.view = 'image'; refresh(); };
+$('color').oninput = e => { S.color = e.target.value; refresh(); };
+$('copy').onclick = copy;
+$('download').onclick = () => $('canvas').toBlob(blob => {
+  const a = h('a', { href: URL.createObjectURL(blob), download: (S.title.trim().replace(/[\\/:*?"<>|]/g, '-') || '打線') + '.png' });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+renderAll();
+</script>
+</body>
+</html>
