@@ -67,6 +67,9 @@ h1 { font-size: 22px; } h2 { font-size: 18px; } h3 { font-size: 15px; }
 .note { min-height: 24px; margin: 8px 0 0; font-size: 14px; color: var(--warn); }
 
 .poslist { margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--tile-line); }
+.poslist h3 { margin-right: auto; }
+.kits { display: flex; gap: 6px; }
+.board .kits .ghost-btn[aria-pressed=true] { background: var(--chalk); color: var(--board); border-color: var(--chalk); font-weight: 700; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
 .chip { display: inline-flex; align-items: center; border: 1px solid var(--tile-line); border-radius: 5px; height: 32px; padding-left: 10px; color: var(--chalk-dim); }
 .chip.used { background: var(--chalk); color: var(--board); border-color: var(--chalk); font-weight: 700; }
@@ -149,7 +152,10 @@ canvas { display: block; width: 100%; border-radius: 6px; }
       <div class="rows" id="rows-bench"></div>
       <p class="note" id="note" role="status"></p>
       <div class="poslist">
-        <h3>守備位置選項</h3>
+        <div class="sec">
+          <h3>守備位置選項</h3>
+          <div class="kits" id="kits" role="group" aria-label="守位範本"></div>
+        </div>
         <div class="chips" id="chips"></div>
       </div>
     </section>
@@ -215,11 +221,16 @@ const PRESETS = {
   tab: [[block('order', '', '\t'), block('num', '', '\t'), block('name', '', '\t'), block('pos', '', '\t')],
         [block('order', '', '\t'), block('num', '', '\t'), block('name', '', '\t'), block('pos', '', '\t')]]
 };
+// 守位範本：先發人數等於守位數
+const KITS = [
+  ['棒球', ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH']],
+  ['瓶蓋棒球', ['P', 'C', 'LF', 'RF', 'DH']]
+];
 const clone = o => JSON.parse(JSON.stringify(o));
 const blanks = n => Array.from({ length: n }, () => player());
 const defaults = () => ({
-  title: '', starters: blanks(9), bench: blanks(3),
-  positions: ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'],
+  title: '', starters: blanks(KITS[0][1].length), bench: blanks(3),
+  positions: [...KITS[0][1]],
   fmt: {
     starters: { head: '先發', sep: '\n', blocks: clone(PRESETS.std[0]) },
     bench: { head: '板凳', sep: '\n', blocks: clone(PRESETS.std[1]) }
@@ -271,17 +282,26 @@ function toBench(p) {
   const b = player(p.num, p.name);
   if (i < 0) S.bench.push(b); else S.bench[i] = b;
 }
-function setCount(n) {
-  n = Math.min(MAX, Math.max(1, Math.round(n) || S.starters.length));
-  const before = JSON.stringify(S);
+function resize(n) {
   let sent = 0;
-  while (S.starters.length > n) {
-    const p = S.starters.pop();
-    if (!isBlank(p)) { toBench(p); sent++; }
-  }
+  for (const p of S.starters.splice(n)) if (!isBlank(p)) { toBench(p); sent++; }
   while (S.starters.length < n) S.starters.push(player());
+  return sent;
+}
+function setCount(n) {
+  const before = JSON.stringify(S);
+  const sent = resize(Math.min(MAX, Math.max(1, Math.round(n) || S.starters.length)));
   renderAll();
   if (sent) toast(`${sent} 名球員移到板凳`, before);
+}
+function applyKit([name, positions]) {
+  const before = JSON.stringify(S);
+  S.positions = [...positions];
+  const sent = resize(positions.length);
+  let cleared = 0;
+  for (const p of S.starters) if (p.pos.trim() && !positions.includes(p.pos.trim())) { p.pos = ''; cleared++; }
+  renderAll();
+  toast([`已套用${name}，先發 ${positions.length} 人`, sent && `${sent} 人移到板凳`, cleared && `${cleared} 個守位已清空`].filter(Boolean).join('，'), before);
 }
 // 先發與板凳互換：守位跟著棒次走，換上來的人接手原本的守位
 function swapIn(si, bi) {
@@ -447,6 +467,11 @@ addEventListener('keydown', e => { if (e.key === 'Escape') closePop(); });
 
 function renderChips() {
   const used = new Set(S.starters.map(p => p.pos.trim()));
+  $('kits').replaceChildren(...KITS.map(k => h('button', {
+    className: 'ghost-btn', title: `${k[1].join('、')}，先發 ${k[1].length} 人`,
+    'aria-pressed': k[1].length === S.positions.length && k[1].every(v => S.positions.includes(v)),
+    onclick: () => applyKit(k)
+  }, k[0])));
   const input = h('input', { placeholder: '例如 EH', 'aria-label': '新的守備位置' });
   $('chips').replaceChildren(
     ...S.positions.map((v, i) => h('span', { className: 'chip' + (used.has(v) ? ' used' : '') }, v,
